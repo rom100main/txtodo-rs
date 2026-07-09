@@ -194,15 +194,13 @@ fn inherit_false_blocks_extension() {
 }
 
 #[test]
-fn empty_lines_preserved() {
+fn empty_lines_skipped() {
     let content = "Task 1\n\nTask 2";
     let p = TodoTxtParser::new();
     let tasks = p.parse_file(content).unwrap();
-    // empty line becomes an empty placeholder task
-    assert_eq!(tasks.len(), 3);
+    assert_eq!(tasks.len(), 2);
     assert_eq!(tasks[0].raw, "Task 1");
-    assert_eq!(tasks[1].raw, "");
-    assert_eq!(tasks[2].raw, "Task 2");
+    assert_eq!(tasks[1].raw, "Task 2");
 }
 
 #[test]

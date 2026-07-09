@@ -85,7 +85,6 @@ impl TodoTxtParser {
         let mut flat: Vec<Task> = Vec::new();
         for (idx, line) in lines.iter().enumerate() {
             if line.trim().is_empty() {
-                flat.push(empty_task());
                 continue;
             }
             match self.parse_line_with_parent(line, None) {
@@ -110,11 +109,6 @@ impl TodoTxtParser {
 
         for (i, task) in flat.iter().enumerate() {
             let indent = task.indent_level;
-            if task.raw.is_empty() {
-                roots.push(i);
-                stack.clear();
-                continue;
-            }
             if stack.is_empty() {
                 roots.push(i);
                 stack.push(i);
@@ -240,23 +234,6 @@ impl TodoTxtParser {
             node.subtasks.push(child);
         }
         Ok(())
-    }
-}
-
-fn empty_task() -> Task {
-    Task {
-        raw: String::new(),
-        completed: false,
-        priority: None,
-        creation_date: None,
-        completion_date: None,
-        description: String::new(),
-        projects: Vec::new(),
-        contexts: Vec::new(),
-        extensions: IndexMap::new(),
-        subtasks: Vec::new(),
-        indent_level: 0,
-        parent: None,
     }
 }
 
