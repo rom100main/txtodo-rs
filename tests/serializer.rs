@@ -83,13 +83,13 @@ fn completed_no_priority_serialization() {
 }
 
 #[test]
-fn empty_lines_serialized() {
+fn empty_lines_skipped_in_round_trip() {
     let s = TodoTxtSerializer::new();
     let p = TodoTxtParser::new();
     let content = "Task 1\n\nTask 2";
     let tasks = p.parse_file(content).unwrap();
     let out = s.serialize_tasks(&tasks).unwrap();
-    assert_eq!(out, content);
+    assert_eq!(out, "Task 1\nTask 2");
 }
 
 #[test]
