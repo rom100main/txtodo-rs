@@ -6,7 +6,7 @@ A Rust todo.txt parser/serializer with extension support and subtask handling.
 [![Documentation](https://docs.rs/txtodo/badge.svg)](https://docs.rs/txtodo)
 [![License](https://img.shields.io/crates/l/txtodo.svg)](https://github.com/rom100main/txtodo-rs#license)
 
-A TypeScript version is available at [txtodo-ts](https://github.com/rom100main/txtodo).
+A TypeScript version is available at [txtodo-ts](https://github.com/rom100main/txtodo-ts).
 
 ## Features
 
