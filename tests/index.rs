@@ -251,3 +251,42 @@ fn insert_keeps_earlier_edits() {
     assert_eq!(list[0].description, "Changed");
     assert_eq!(list[1].description, "New");
 }
+
+#[test]
+fn update_reads_the_tags_and_extensions_of_the_new_description() {
+    let mut t = todo();
+    t.add_many(["Pay rent +home due:2026-01-01", "    Call bank"])
+        .unwrap();
+    let patch = TaskPatch {
+        description: Some("Pay rent +flat due:2026-02-01".to_string()),
+        ..Default::default()
+    };
+    t.update(0, patch).unwrap();
+    let text = t.to_text().unwrap();
+    assert_eq!(text, "Pay rent +flat due:2026-02-01\n    Call bank\n");
+    assert_eq!(t.list()[0].projects, ["flat"]);
+    assert_eq!(t.list()[1].projects, ["flat"]);
+}
+
+#[test]
+fn update_does_not_depend_on_other_tasks() {
+    let due = TodoTxtExtension::new("due").with_serializer(std::sync::Arc::new(|v| match v {
+        ExtensionValue::Date(d) => Ok(d.to_string()),
+        _ => Err(TxtodoError::Generic("expected date".to_string())),
+    }));
+    let mut t = TodoTxt::new(TodoOptions {
+        extensions: vec![due],
+        ..Default::default()
+    })
+    .unwrap();
+    t.add_many(["Call", "Book due:today"]).unwrap();
+    let describe = |text: &str| TaskPatch {
+        description: Some(text.to_string()),
+        ..Default::default()
+    };
+    t.update(0, describe("Call Ana")).unwrap();
+    assert!(t.update(1, describe("Read due:today")).is_err());
+    let list = t.list();
+    assert_eq!(list[0].description, "Call Ana");
+    assert_eq!(list[1].description, "Book due:today");
+}

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Changing an extension whose key appears twice replaces the last value, which is the one `extensions` holds, instead of the first.
 - Projects and contexts are whole words, as in the todo.txt format: `+garage-sale` and `+été` are no longer cut, and `mom@example.com` is no longer a context.
 - `TodoTxt::insert` no longer reverts the edits made since the tasks were loaded.
+- Updating a description no longer writes the old extension values into the new text (`due:2026-02-01` became the old `due:2026-01-01`), and reads its projects and contexts again.
 
 ### Added
 

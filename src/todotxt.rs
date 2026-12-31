@@ -1,7 +1,7 @@
 use crate::error::TxtodoError;
 use crate::extension::ExtensionHandler;
 use crate::options::TodoOptions;
-use crate::parser::TodoTxtParser;
+use crate::parser::{TodoTxtParser, relink_parents};
 use crate::serializer::TodoTxtSerializer;
 use crate::task::Task;
 use crate::task::TaskPatch;
@@ -703,8 +703,11 @@ impl TodoTxt {
     ///
     /// Negative indices count from the end (e.g., `-1` is the last task).
     /// Only the fields present in the patch are modified.
+    /// A new description is read again for its projects, contexts and extensions, and for what its subtasks inherit.
     ///
     /// # Errors
+    ///
+    /// An error changes nothing, except that a failed auto-save keeps the change in memory.
     ///
     /// Returns [`TxtodoError`] if the index is out of bounds
     /// or auto-save is enabled and the file cannot be written.
@@ -725,12 +728,39 @@ impl TodoTxt {
     /// # Ok::<(), TxtodoError>(())
     /// ```
     pub fn update(&mut self, index: i64, patch: TaskPatch) -> Result<(), TxtodoError> {
-        let flat_len = self.list().len();
-        let idx = resolve_index(index, flat_len)?;
-        if let Some(t) = Self::nth_flat_mut(&mut self.tasks, idx) {
-            patch.apply(t);
+        let list = self.list();
+        let idx = resolve_index(index, list.len())?;
+        let task = list[idx];
+        let mut updated = task.clone();
+        // The extensions of the old description do not apply to the new one.
+        if let Some(description) = &patch.description {
+            updated.extensions = self.parser.handler().parse_extensions(description, None)?;
+        }
+        let new_description = patch.description.is_some();
+        patch.apply(&mut updated);
+        if new_description {
+            let is_parent = |t: &&&Task| t.subtasks.iter().any(|sub| std::ptr::eq(sub, task));
+            let parent = list[..idx].iter().rev().find(is_parent);
+            updated = self.read_again(&updated, parent.copied())?;
+        }
+        if let Some(task) = Self::nth_flat_mut(&mut self.tasks, idx) {
+            *task = updated;
+            relink_parents(std::slice::from_mut(task));
         }
         self.save_if_needed()
+    }
+
+    /// Reads the line of a task again, with what it inherits, and then its subtasks.
+    fn read_again(&self, task: &Task, parent: Option<&Task>) -> Result<Task, TxtodoError> {
+        let line = self.serializer.serialize_line(task)?;
+        let mut read = self.parser.parse_line_with_parent(&line, parent)?;
+        read.line_number = task.line_number;
+        read.parent = task.parent;
+        let subtasks = task.subtasks.iter();
+        read.subtasks = subtasks
+            .map(|subtask| self.read_again(subtask, Some(&read)))
+            .collect::<Result<_, _>>()?;
+        Ok(read)
     }
 
     /// Updates multiple tasks in a single operation.

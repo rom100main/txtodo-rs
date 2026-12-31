@@ -320,7 +320,7 @@ fn inherit_parent_properties(task: &mut Task, parent: &Task) {
     }
 }
 
-fn relink_parents(tasks: &mut [Task]) {
+pub(crate) fn relink_parents(tasks: &mut [Task]) {
     for t in tasks.iter_mut() {
         relink_parents_inner(t);
     }
