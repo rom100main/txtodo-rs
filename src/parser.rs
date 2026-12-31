@@ -303,39 +303,16 @@ fn parse_incomplete_task(line: &str, task: &mut Task) -> Result<(), TxtodoError>
 fn extract_projects_and_contexts(description: &str) -> (Vec<String>, Vec<String>) {
     let mut projects = Vec::new();
     let mut contexts = Vec::new();
-    let chars: Vec<char> = description.chars().collect();
-
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '+' && i + 1 < chars.len() {
-            let start = i + 1;
-            let mut end = start;
-            while end < chars.len() && (chars[end].is_ascii_alphanumeric() || chars[end] == '_') {
-                end += 1;
-            }
-            if end > start {
-                let proj: String = chars[start..end].iter().collect();
-                if !projects.contains(&proj) {
-                    projects.push(proj);
-                }
-            }
-            i = end;
-        } else if c == '@' && i + 1 < chars.len() {
-            let start = i + 1;
-            let mut end = start;
-            while end < chars.len() && (chars[end].is_ascii_alphanumeric() || chars[end] == '_') {
-                end += 1;
-            }
-            if end > start {
-                let ctx: String = chars[start..end].iter().collect();
-                if !contexts.contains(&ctx) {
-                    contexts.push(ctx);
-                }
-            }
-            i = end;
+    for word in description.split_whitespace() {
+        let (tags, name) = if let Some(name) = word.strip_prefix('+') {
+            (&mut projects, name)
+        } else if let Some(name) = word.strip_prefix('@') {
+            (&mut contexts, name)
         } else {
-            i += 1;
+            continue;
+        };
+        if !name.is_empty() && !tags.iter().any(|tag| tag == name) {
+            tags.push(name.to_string());
         }
     }
     (projects, contexts)

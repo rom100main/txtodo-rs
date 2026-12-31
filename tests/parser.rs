@@ -214,3 +214,10 @@ fn subtask_nesting_via_indent() {
     assert_eq!(tasks[0].subtasks[1].subtasks.len(), 1);
     assert_eq!(tasks[0].subtasks[1].subtasks[0].description, "Grandchild");
 }
+
+#[test]
+fn projects_and_contexts_are_whole_words() {
+    let t = t("Mail mom@example.com 1+1 +garage-sale +été @salle-b @ +");
+    assert_eq!(t.projects, ["garage-sale", "été"]);
+    assert_eq!(t.contexts, ["salle-b"]);
+}
