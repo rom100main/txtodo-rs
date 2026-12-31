@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Projects and contexts are whole words, as in the todo.txt format: `+garage-sale` and `+été` are no longer cut, and `mom@example.com` is no longer a context.
 - `TodoTxt::insert` no longer reverts the edits made since the tasks were loaded.
 
+### Added
+
+- `TodoTxtParser::parse_lines` reads every task it can, and returns one error per unreadable line.
+- `Task::line_number` gives the line of a task when its file was read.
+
 ## [1.0.2] - 2026-07-09
 
 ### Fixed

@@ -19,6 +19,7 @@ use std::fs;
 /// todo.add("(A) Buy milk @home")?;      // from &str
 /// # Ok::<(), TxtodoError>(())
 /// ```
+#[allow(clippy::large_enum_variant)] // Boxing the task would change the public API.
 pub enum TaskInput {
     /// A raw todo.txt line that still needs to be parsed.
     Line(String),

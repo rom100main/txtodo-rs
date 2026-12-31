@@ -112,6 +112,7 @@ set_auto_save(&mut self, on: bool);
 ```rust
 struct Task {
     raw: String,                                   // Original line
+    line_number: Option<usize>,                    // Line when the file was read, from 1
     completed: bool,                               // Task completion status
     priority: Option<Priority>,                    // A-Z priority
     creation_date: Option<time::Date>,             // Task creation date
@@ -220,6 +221,9 @@ let parser = TodoTxtParser::with_handler(handler);
 
 // Parse full file content
 let tasks = parser.parse_file(&content)?;
+
+// Or keep every readable task, and get one error per unreadable line
+let (tasks, errors) = parser.parse_lines(&content);
 ```
 
 #### Methods
@@ -229,6 +233,7 @@ new() -> Self;
 with_handler(handler: ExtensionHandler) -> Self;
 handler(&self) -> &ExtensionHandler;
 parse_file(&self, content: &str) -> Result<Vec<Task>, TxtodoError>;
+parse_lines(&self, content: &str) -> (Vec<Task>, Vec<TxtodoError>);
 ```
 
 ### TodoTxtSerializer
