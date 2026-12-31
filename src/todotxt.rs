@@ -426,7 +426,10 @@ impl TodoTxt {
 
         if self.handle_subtasks {
             // Re-parse the whole file with the new raw line inserted.
-            let mut raws: Vec<String> = self.list().iter().map(|t| t.raw.clone()).collect();
+            let mut raws = Vec::new();
+            for task in &self.tasks {
+                raws.extend(self.serializer.serialize_task(task)?);
+            }
             let insert_at = (resolved as usize).min(raws.len());
             raws.insert(insert_at, task.raw.clone());
             self.tasks = self.parser.parse_file(&raws.join("\n"))?;

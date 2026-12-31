@@ -236,3 +236,18 @@ fn save_and_load_round_trip() {
 
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn insert_keeps_earlier_edits() {
+    let mut t = todo();
+    t.add_many(["A", "B"]).unwrap();
+    let patch = TaskPatch {
+        description: Some("Changed".to_string()),
+        ..Default::default()
+    };
+    t.update(0, patch).unwrap();
+    t.insert(1, "New").unwrap();
+    let list = t.list();
+    assert_eq!(list[0].description, "Changed");
+    assert_eq!(list[1].description, "New");
+}
