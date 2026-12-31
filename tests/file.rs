@@ -155,3 +155,44 @@ fn loading_and_saving_a_file_with_an_unreadable_line_keeps_it() {
     std::fs::remove_file(&path).unwrap();
     assert_eq!(saved, "Water\n2026-02-31 Trip\nCall Ana\nMilk\n");
 }
+
+#[test]
+fn an_update_that_reads_as_another_task_is_refused() {
+    let clear_priority = || TaskPatch {
+        priority: Some(None),
+        ..Default::default()
+    };
+    let describe = |text: &str| TaskPatch {
+        description: Some(text.to_string()),
+        ..Default::default()
+    };
+    for (content, patch) in [
+        ("x (A) 2026-01-01 Trip", clear_priority()),
+        (
+            "2026-01-01 Trip",
+            TaskPatch {
+                completed: Some(true),
+                ..Default::default()
+            },
+        ),
+        ("Trip", describe("")),
+        ("Trip", describe("Trip\nCall")),
+        ("Trip", describe("x Trip")),
+        ("Trip", describe("Trip due:2026-02-31")),
+    ] {
+        let mut t = load(content);
+        assert!(t.update(0, patch).is_err(), "{content}");
+        assert_eq!(t.to_text().unwrap(), content);
+    }
+}
+
+#[test]
+fn a_completed_task_can_be_reopened() {
+    let mut t = load("x 2026-01-01 Pay\n");
+    let patch = TaskPatch {
+        completed: Some(false),
+        ..Default::default()
+    };
+    t.update(0, patch).unwrap();
+    assert_eq!(t.to_text().unwrap(), "Pay\n");
+}

@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TodoTxt::load` succeeds when a line is unreadable. That line is in `errors()` and stays in the file. Before, loading failed, and saving afterwards erased the file.
 - `TodoTxt::sort` removes the extra indentation of a task that would become a subtask of its sibling in the text.
 - `TodoTxt::save` rewrites only the lines of changed tasks, except for extensions with a custom serializer or `shadow(false)`. It keeps blank lines, tabs, spaces and CRLF line endings, and ends a new last line with a line ending.
+- `TodoTxt::update` returns an error, and changes nothing, when the new line would be read as another task (e.g. an empty line, an impossible date, or a completed task with a creation date but no completion date).
 
 ## [1.0.2] - 2026-07-09
 

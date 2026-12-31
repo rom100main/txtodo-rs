@@ -709,6 +709,9 @@ impl TodoTxt {
     ///
     /// An error changes nothing, except that a failed auto-save keeps the change in memory.
     ///
+    /// Returns [`TxtodoError::Validation`] if the new line would be read as something else.
+    /// For example, `x (A) 2026-01-01 Trip` without its priority reads as completed on 2026-01-01.
+    /// To complete a task that has a creation date, also set `completion_date` or use [`mark`](Self::mark).
     /// Returns [`TxtodoError`] if the index is out of bounds
     /// or auto-save is enabled and the file cannot be written.
     ///
@@ -738,6 +741,11 @@ impl TodoTxt {
         }
         let new_description = patch.description.is_some();
         patch.apply(&mut updated);
+        check_reads_back(
+            &updated,
+            &self.serializer.serialize_line(&updated)?,
+            &self.parser,
+        )?;
         if new_description {
             let is_parent = |t: &&&Task| t.subtasks.iter().any(|sub| std::ptr::eq(sub, task));
             let parent = list[..idx].iter().rev().find(is_parent);
@@ -862,6 +870,28 @@ impl TodoTxt {
         let mut counter = 0usize;
         nth_flat_mut_inner(tasks, target, &mut counter)
     }
+}
+
+/// Checks that `line` is a single line that the parser reads as `task`.
+fn check_reads_back(task: &Task, line: &str, parser: &TodoTxtParser) -> Result<(), TxtodoError> {
+    let read = parser.parse_line(line)?;
+    let fields = |t: &Task| {
+        (
+            t.indent_level,
+            t.completed,
+            t.priority,
+            t.creation_date,
+            // An open task has no completion date in its line.
+            t.completion_date.filter(|_| t.completed),
+        )
+    };
+    if line.trim().is_empty() || line.contains('\n') || fields(&read) != fields(task) {
+        return Err(TxtodoError::Validation {
+            message: format!("The line would be read as another task: {line}"),
+            field: None,
+        });
+    }
+    Ok(())
 }
 
 fn resolve_path(current: Option<&str>, given: Option<&str>) -> Result<String, TxtodoError> {
