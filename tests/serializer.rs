@@ -142,3 +142,20 @@ fn multiple_extensions_preserve_position() {
     let out = s.serialize_tasks(&tasks).unwrap();
     assert_eq!(out, line);
 }
+
+fn round_trip(content: &str) -> String {
+    let tasks = TodoTxtParser::new().parse_file(content).unwrap();
+    TodoTxtSerializer::new().serialize_tasks(&tasks).unwrap()
+}
+
+#[test]
+fn description_starting_with_a_symbol_or_an_accent_is_serialized() {
+    for line in [
+        "@phone Call Mom due:2024-01-15",
+        "École due:2024-01-15",
+        "- Call Mom due:2024-01-15",
+        "📞 Call Mom due:2024-01-15",
+    ] {
+        assert_eq!(round_trip(line), line);
+    }
+}

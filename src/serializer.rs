@@ -152,50 +152,20 @@ impl TodoTxtSerializer {
 }
 
 fn replace_extension_token(text: &str, new_token: &str) -> String {
-    // Extract the key from the new token (everything before the first ':')
-    let key = match new_token.split_once(':') {
-        Some((k, _)) => k,
-        None => return text.to_string(),
+    let Some((key, _)) = new_token.split_once(':') else {
+        return text.to_string();
     };
-
-    let chars: Vec<char> = text.chars().collect();
-    let new_chars: Vec<char> = new_token.chars().collect();
-    let mut i = 0;
-
-    while i < chars.len() {
-        let at_start = i == 0;
-        if at_start || chars[i].is_whitespace() {
-            while i < chars.len() && chars[i].is_whitespace() {
-                i += 1;
-            }
-            let word_start = i;
-            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
-                i += 1;
-            }
-            if i > word_start && i < chars.len() && chars[i] == ':' {
-                let word: String = chars[word_start..i].iter().collect();
-                if word == key {
-                    let val_start = i + 1;
-                    let mut val_end = val_start;
-                    while val_end < chars.len() && !chars[val_end].is_whitespace() {
-                        val_end += 1;
-                    }
-                    if val_end > val_start {
-                        // Found the token, replace it in-place
-                        let mut result = String::with_capacity(
-                            word_start + new_chars.len() + chars.len() - val_end,
-                        );
-                        result.extend(chars[..word_start].iter());
-                        result.extend(new_chars.iter());
-                        result.extend(chars[val_end..].iter());
-                        return result;
-                    }
-                }
-            }
-        } else {
-            i += 1;
+    let mut start = 0;
+    for word in text.split_inclusive(char::is_whitespace) {
+        let token = word.trim_end();
+        let value = token
+            .strip_prefix(key)
+            .and_then(|rest| rest.strip_prefix(':'));
+        if value.is_some_and(|value| !value.is_empty()) {
+            let end = start + token.len();
+            return format!("{}{new_token}{}", &text[..start], &text[end..]);
         }
+        start += word.len();
     }
-
     text.to_string()
 }
