@@ -161,6 +161,8 @@ fn replace_extension_token(text: &str, new_token: &str) -> String {
     let Some((key, _)) = new_token.split_once(':') else {
         return text.to_string();
     };
+    // A repeated key keeps the value of its last token, so that token is the one to replace.
+    let mut last = None;
     let mut start = 0;
     for word in text.split_inclusive(char::is_whitespace) {
         let token = word.trim_end();
@@ -168,10 +170,12 @@ fn replace_extension_token(text: &str, new_token: &str) -> String {
             .strip_prefix(key)
             .and_then(|rest| rest.strip_prefix(':'));
         if value.is_some_and(|value| !value.is_empty()) {
-            let end = start + token.len();
-            return format!("{}{new_token}{}", &text[..start], &text[end..]);
+            last = Some((start, start + token.len()));
         }
         start += word.len();
     }
-    text.to_string()
+    match last {
+        Some((start, end)) => format!("{}{new_token}{}", &text[..start], &text[end..]),
+        None => text.to_string(),
+    }
 }

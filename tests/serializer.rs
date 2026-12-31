@@ -186,3 +186,17 @@ fn text_replaces_a_number_with_the_same_digits() {
     let out = TodoTxtSerializer::new().serialize_task(&task).unwrap();
     assert_eq!(out, ["Book id:123"]);
 }
+
+#[test]
+fn repeated_extension_key_keeps_every_value() {
+    let line = "Compare http://a.com http://b.com";
+    assert_eq!(round_trip(line), line);
+
+    let mut task = TodoTxtParser::new().parse_line(line).unwrap();
+    task.extensions.insert(
+        "http".to_string(),
+        ExtensionValue::String("//c.com".to_string()),
+    );
+    let out = TodoTxtSerializer::new().serialize_task(&task).unwrap();
+    assert_eq!(out, ["Compare http://a.com http://c.com"]);
+}
