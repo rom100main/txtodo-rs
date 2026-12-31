@@ -475,9 +475,14 @@ impl ExtensionHandler {
         Ok(extensions)
     }
 
+    /// Serializes the extensions whose value differs from the one in `written`.
+    ///
+    /// Type detection is lossy (`tel:0612` is read as the number 612), so an unchanged value must keep its original text.
+    /// A custom serializer always applies, because it may normalize the value.
     pub(crate) fn serialize_extensions(
         &self,
         extensions: &IndexMap<String, ExtensionValue>,
+        written: &IndexMap<String, ExtensionValue>,
     ) -> Result<Vec<String>, TxtodoError> {
         let mut result = Vec::new();
         for (key, value) in extensions {
@@ -492,6 +497,7 @@ impl ExtensionHandler {
                         });
                     }
                 },
+                None if written.get(key).is_some_and(|old| same_value(old, value)) => continue,
                 None => serialize_value_by_type(value),
             };
             result.push(format!("{key}:{serialized}"));
@@ -582,6 +588,12 @@ fn parse_value_by_type(value: &str, listable: bool) -> Result<ExtensionValue, Tx
     }
 
     Ok(ExtensionValue::String(value.to_string()))
+}
+
+/// Compares two values with their types: the text `123` is not the number 123.
+/// The debug text also makes NaN equal to itself, unlike `==`.
+fn same_value(a: &ExtensionValue, b: &ExtensionValue) -> bool {
+    format!("{a:?}") == format!("{b:?}")
 }
 
 fn serialize_value_by_type(value: &ExtensionValue) -> String {

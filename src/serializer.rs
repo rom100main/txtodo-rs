@@ -128,7 +128,13 @@ impl TodoTxtSerializer {
 
         // Description with extensions replaced in-place
         let mut description = task.description.clone();
-        let serialized_exts = self.handler.serialize_extensions(&task.extensions)?;
+        let written = self
+            .handler
+            .parse_extensions(&description, None)
+            .unwrap_or_default();
+        let serialized_exts = self
+            .handler
+            .serialize_extensions(&task.extensions, &written)?;
         for ext_token in &serialized_exts {
             description = replace_extension_token(&description, ext_token);
         }

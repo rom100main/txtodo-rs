@@ -159,3 +159,30 @@ fn description_starting_with_a_symbol_or_an_accent_is_serialized() {
         assert_eq!(round_trip(line), line);
     }
 }
+
+#[test]
+fn unchanged_extension_keeps_its_original_text() {
+    for line in ["Call Mom tel:0612345678", "Task v:1.10 ok:YES w:(1) n:nan"] {
+        assert_eq!(round_trip(line), line);
+    }
+}
+
+#[test]
+fn changed_extension_is_replaced_in_place() {
+    let mut task = TodoTxtParser::new()
+        .parse_line("Task n:01 tel:0612 end")
+        .unwrap();
+    task.extensions
+        .insert("n".to_string(), ExtensionValue::Number(2.0));
+    let out = TodoTxtSerializer::new().serialize_task(&task).unwrap();
+    assert_eq!(out, ["Task n:2 tel:0612 end"]);
+}
+
+#[test]
+fn text_replaces_a_number_with_the_same_digits() {
+    let mut task = TodoTxtParser::new().parse_line("Book id:000123").unwrap();
+    task.extensions
+        .insert("id".to_string(), ExtensionValue::String("123".to_string()));
+    let out = TodoTxtSerializer::new().serialize_task(&task).unwrap();
+    assert_eq!(out, ["Book id:123"]);
+}

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Serializing a task no longer hangs when its description starts with a symbol, an accented letter or an emoji and has an extension later (e.g. `@phone Call Mom due:2024-01-15`).
+- Extension values that were not changed keep their original text (e.g. `tel:0612345678` no longer loses its leading zero).
 
 ## [1.0.2] - 2026-07-09
 
