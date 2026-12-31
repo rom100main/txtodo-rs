@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Task::line_number` gives the line of a task when its file was read, or when it was added at the end.
 - `TodoTxt::load_str` and `TodoTxt::to_text` work on text, without a file.
 - `TodoTxt::errors` gives the lines that could not be read.
+- `TodoTxt::add_subtask` adds a subtask with the indentation of its siblings.
 
 ### Changed
 

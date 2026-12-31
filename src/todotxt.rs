@@ -2,7 +2,7 @@ use crate::error::TxtodoError;
 use crate::extension::ExtensionHandler;
 use crate::options::TodoOptions;
 use crate::parser::{TodoTxtParser, relink_parents};
-use crate::serializer::TodoTxtSerializer;
+use crate::serializer::{TodoTxtSerializer, indentation};
 use crate::task::Task;
 use crate::task::TaskPatch;
 use std::fs;
@@ -575,6 +575,49 @@ impl TodoTxt {
         let (lines, positions) = self.lines()?;
         let new_lines = self.serializer.serialize_task(&task)?;
         self.insert_lines(lines, positions[resolved as usize], new_lines);
+        self.save_if_needed()
+    }
+
+    /// Adds a task as the first subtask of the task at the given index.
+    ///
+    /// Negative indices count from the end (e.g., `-1` is the last task).
+    /// The new line uses the indentation of the existing subtasks, so that they stay its siblings.
+    /// Without any, it is indented below its parent by the spaces in front of `line`, or by four spaces.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TxtodoError`] if the index is out of bounds, the line cannot be parsed or is not a single line,
+    /// or auto-save is enabled and the file cannot be written.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use txtodo::*;
+    /// let mut todo = TodoTxt::new(TodoOptions::default())?;
+    /// todo.load_str("Trip +Paris\n  Pack\nCall Ana\n");
+    /// todo.add_subtask(0, "Book a room")?;
+    /// assert_eq!(todo.to_text()?, "Trip +Paris\n  Book a room\n  Pack\nCall Ana\n");
+    /// assert_eq!(todo.list()[1].projects, ["Paris"]);
+    /// # Ok::<(), TxtodoError>(())
+    /// ```
+    pub fn add_subtask(&mut self, index: i64, line: &str) -> Result<(), TxtodoError> {
+        let list = self.list();
+        let idx = resolve_index(index, list.len())?;
+        let parent = list[idx];
+        let text = line.trim();
+        let indent = match (
+            parent.subtasks.first(),
+            line.len() - line.trim_start().len(),
+        ) {
+            (Some(sibling), _) => indentation(sibling),
+            (None, 0) => indentation(parent) + "    ",
+            (None, own) => indentation(parent) + &line[..own],
+        };
+        let task = self.parser.parse_line(text)?;
+        check_reads_back(&task, text, &self.parser)?;
+
+        let (lines, positions) = self.lines()?;
+        self.insert_lines(lines, positions[idx] + 1, vec![indent + text]);
         self.save_if_needed()
     }
 

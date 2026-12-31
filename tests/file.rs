@@ -187,6 +187,26 @@ fn an_update_that_reads_as_another_task_is_refused() {
 }
 
 #[test]
+fn a_subtask_is_indented_like_its_siblings() {
+    for (content, line, expected) in [
+        ("A\n  B\n\tC\nD", "New", "A\n  New\n  B\n\tC\nD"),
+        ("A\r\n\r\nB\r\n", "New", "A\r\n    New\r\n\r\nB\r\n"),
+        ("A", " New", "A\n New"),
+    ] {
+        let mut t = load(content);
+        t.add_subtask(0, line).unwrap();
+        assert_eq!(t.to_text().unwrap(), expected);
+        assert_eq!(t.list()[1].parent().unwrap().description, "A");
+    }
+    let mut t = load("A\n\tB");
+    t.add_subtask(-1, " New").unwrap();
+    assert_eq!(t.to_text().unwrap(), "A\n\tB\n\t New");
+    for line in ["", "One\nTwo", "2026-02-31 Broken"] {
+        assert!(t.add_subtask(0, line).is_err());
+    }
+}
+
+#[test]
 fn a_completed_task_can_be_reopened() {
     let mut t = load("x 2026-01-01 Pay\n");
     let patch = TaskPatch {

@@ -100,6 +100,7 @@ list_filtered(&self, filter: Option<&TaskFilter>, sorter: Option<&TaskSorter>) -
 add(&mut self, input: impl Into<TaskInput>) -> Result<(), TxtodoError>;
 add_many(&mut self, inputs: impl IntoIterator<Item = impl Into<TaskInput>>) -> Result<(), TxtodoError>;
 insert(&mut self, index: i64, input: impl Into<TaskInput>) -> Result<(), TxtodoError>;
+add_subtask(&mut self, index: i64, line: &str) -> Result<(), TxtodoError>;
 remove(&mut self, numbers: impl IntoIterator<Item = i64>) -> Result<(), TxtodoError>;
 mark(&mut self, numbers: impl IntoIterator<Item = i64>) -> Result<(), TxtodoError>;
 unmark(&mut self, numbers: impl IntoIterator<Item = i64>) -> Result<(), TxtodoError>;
