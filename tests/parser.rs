@@ -214,3 +214,42 @@ fn subtask_nesting_via_indent() {
     assert_eq!(tasks[0].subtasks[1].subtasks.len(), 1);
     assert_eq!(tasks[0].subtasks[1].subtasks[0].description, "Grandchild");
 }
+
+#[test]
+fn projects_and_contexts_are_whole_words() {
+    let t = t("Mail mom@example.com 1+1 +garage-sale +été @salle-b @ +");
+    assert_eq!(t.projects, ["garage-sale", "été"]);
+    assert_eq!(t.contexts, ["salle-b"]);
+}
+
+#[test]
+fn parse_lines_reads_around_unreadable_lines() {
+    let content =
+        "Trip +été\n  Pack\n    Shoes\n  2026-02-31 Broken\n    Socks\n\n2026-13-01 Broken\n  Call";
+    let p = TodoTxtParser::new();
+    let (tasks, errors) = p.parse_lines(content);
+    let numbers: Vec<_> = errors
+        .iter()
+        .map(|e| match e {
+            TxtodoError::Parse { line_number, .. } => line_number.unwrap(),
+            _ => panic!("expected a parse error"),
+        })
+        .collect();
+    assert_eq!(numbers, [4, 7]);
+
+    // "Socks" is below an unreadable subtask of "Trip", "Call" below an unreadable top-level line.
+    assert_eq!(tasks.len(), 2);
+    let trip = &tasks[0];
+    assert_eq!(trip.subtasks.len(), 2);
+    assert_eq!(trip.subtasks[0].subtasks[0].description, "Shoes");
+    assert_eq!(trip.subtasks[0].subtasks[0].projects, ["été"]);
+    assert_eq!(trip.subtasks[1].line_number, Some(5));
+    assert_eq!(
+        trip.subtasks[1].parent().unwrap().description,
+        trip.description
+    );
+    assert_eq!(tasks[1].line_number, Some(8));
+    assert!(tasks[1].projects.is_empty());
+
+    assert!(p.parse_file(content).is_err());
+}

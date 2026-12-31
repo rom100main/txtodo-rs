@@ -77,69 +77,66 @@ impl TodoTxtParser {
     ///
     /// # Errors
     ///
-    /// Returns [`TxtodoError::Parse`] if any line cannot be parsed.
+    /// Returns the [`TxtodoError::Parse`] of the first line that cannot be parsed.
+    /// Use [`parse_lines`](Self::parse_lines) to read the other lines.
     pub fn parse_file(&self, content: &str) -> Result<Vec<Task>, TxtodoError> {
-        let lines: Vec<&str> = content.split('\n').collect();
+        let (tasks, errors) = self.parse_lines(content);
+        match errors.into_iter().next() {
+            Some(error) => Err(error),
+            None => Ok(tasks),
+        }
+    }
 
-        // Two-pass: first build flat list, then assemble the tree.
-        let mut flat: Vec<Task> = Vec::new();
-        for (idx, line) in lines.iter().enumerate() {
+    /// Parses the full contents of a todo.txt file and keeps every task that can be read.
+    ///
+    /// Works like [`parse_file`](Self::parse_file), but an unreadable line does not discard the others.
+    /// Each one is returned as a [`TxtodoError::Parse`] with its line number, in file order.
+    ///
+    /// Tasks below an unreadable line never become subtasks of a task above it with the same or a deeper indentation.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use txtodo::*;
+    /// let (tasks, errors) = TodoTxtParser::new().parse_lines("Water\n2026-02-31 Trip\nCall Ana");
+    /// assert_eq!(tasks.len(), 2);
+    /// assert_eq!(tasks[1].line_number, Some(3));
+    /// assert!(matches!(errors[0], TxtodoError::Parse { line_number: Some(2), .. }));
+    /// ```
+    #[must_use]
+    pub fn parse_lines(&self, content: &str) -> (Vec<Task>, Vec<TxtodoError>) {
+        let mut roots = Vec::new();
+        let mut errors = Vec::new();
+        // The tasks that contain the current line, outermost first.
+        let mut open: Vec<Task> = Vec::new();
+        for (idx, line) in content.split('\n').enumerate() {
             if line.trim().is_empty() {
                 continue;
             }
-            match self.parse_line_with_parent(line, None) {
-                Ok(t) => flat.push(t),
-                Err(e) => {
-                    return Err(TxtodoError::Parse {
-                        message: format!("Failed to parse line {}: {}", idx + 1, e),
-                        line: Some(line.to_string()),
-                        line_number: Some(idx + 1),
-                    });
+            let indent = get_indent_level(line);
+            while open
+                .last()
+                .is_some_and(|task| !self.handle_subtasks || task.indent_level >= indent)
+            {
+                close_last(&mut open, &mut roots);
+            }
+            match self.parse_line_with_parent(line, open.last()) {
+                Ok(mut task) => {
+                    task.line_number = Some(idx + 1);
+                    open.push(task);
                 }
+                Err(e) => errors.push(TxtodoError::Parse {
+                    message: format!("Failed to parse line {}: {}", idx + 1, e),
+                    line: Some(line.to_string()),
+                    line_number: Some(idx + 1),
+                }),
             }
         }
-
-        if !self.handle_subtasks {
-            return Ok(flat);
+        while !open.is_empty() {
+            close_last(&mut open, &mut roots);
         }
-
-        let mut roots: Vec<usize> = Vec::new();
-        let mut children: Vec<Vec<usize>> = vec![Vec::new(); flat.len()];
-        let mut stack: Vec<usize> = Vec::new();
-
-        for (i, task) in flat.iter().enumerate() {
-            let indent = task.indent_level;
-            if stack.is_empty() {
-                roots.push(i);
-                stack.push(i);
-                continue;
-            }
-            let mut attached = false;
-            for j in (0..stack.len()).rev() {
-                if indent > flat[stack[j]].indent_level {
-                    children[stack[j]].push(i);
-                    stack.truncate(j + 1);
-                    stack.push(i);
-                    attached = true;
-                    break;
-                }
-            }
-            if !attached {
-                roots.push(i);
-                stack.clear();
-                stack.push(i);
-            }
-        }
-
-        // Materialize tree from flat + children mapping
-        let mut out: Vec<Task> = Vec::new();
-        for &root_idx in &roots {
-            let mut node = flat[root_idx].clone();
-            self.attach_subtree(&mut node, &flat, &children, root_idx)?;
-            out.push(node);
-        }
-        relink_parents(&mut out);
-        Ok(out)
+        relink_parents(&mut roots);
+        (roots, errors)
     }
 
     /// Parses a single todo.txt line into a [`Task`].
@@ -168,6 +165,7 @@ impl TodoTxtParser {
         let trimmed = line.trim();
         let mut task = Task {
             raw: line.to_string(),
+            line_number: None,
             completed: false,
             priority: None,
             creation_date: None,
@@ -220,20 +218,15 @@ impl TodoTxtParser {
     pub fn parse_line(&self, line: &str) -> Result<Task, TxtodoError> {
         self.parse_line_with_parent(line, None)
     }
+}
 
-    fn attach_subtree(
-        &self,
-        node: &mut Task,
-        flat: &[Task],
-        children: &[Vec<usize>],
-        idx: usize,
-    ) -> Result<(), TxtodoError> {
-        for &child_idx in &children[idx] {
-            let mut child = self.parse_line_with_parent(&flat[child_idx].raw, Some(node))?;
-            self.attach_subtree(&mut child, flat, children, child_idx)?;
-            node.subtasks.push(child);
+/// Moves the innermost open task into its parent, or into `roots`.
+fn close_last(open: &mut Vec<Task>, roots: &mut Vec<Task>) {
+    if let Some(task) = open.pop() {
+        match open.last_mut() {
+            Some(parent) => parent.subtasks.push(task),
+            None => roots.push(task),
         }
-        Ok(())
     }
 }
 
@@ -303,39 +296,16 @@ fn parse_incomplete_task(line: &str, task: &mut Task) -> Result<(), TxtodoError>
 fn extract_projects_and_contexts(description: &str) -> (Vec<String>, Vec<String>) {
     let mut projects = Vec::new();
     let mut contexts = Vec::new();
-    let chars: Vec<char> = description.chars().collect();
-
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '+' && i + 1 < chars.len() {
-            let start = i + 1;
-            let mut end = start;
-            while end < chars.len() && (chars[end].is_ascii_alphanumeric() || chars[end] == '_') {
-                end += 1;
-            }
-            if end > start {
-                let proj: String = chars[start..end].iter().collect();
-                if !projects.contains(&proj) {
-                    projects.push(proj);
-                }
-            }
-            i = end;
-        } else if c == '@' && i + 1 < chars.len() {
-            let start = i + 1;
-            let mut end = start;
-            while end < chars.len() && (chars[end].is_ascii_alphanumeric() || chars[end] == '_') {
-                end += 1;
-            }
-            if end > start {
-                let ctx: String = chars[start..end].iter().collect();
-                if !contexts.contains(&ctx) {
-                    contexts.push(ctx);
-                }
-            }
-            i = end;
+    for word in description.split_whitespace() {
+        let (tags, name) = if let Some(name) = word.strip_prefix('+') {
+            (&mut projects, name)
+        } else if let Some(name) = word.strip_prefix('@') {
+            (&mut contexts, name)
         } else {
-            i += 1;
+            continue;
+        };
+        if !name.is_empty() && !tags.iter().any(|tag| tag == name) {
+            tags.push(name.to_string());
         }
     }
     (projects, contexts)
@@ -350,7 +320,7 @@ fn inherit_parent_properties(task: &mut Task, parent: &Task) {
     }
 }
 
-fn relink_parents(tasks: &mut [Task]) {
+pub(crate) fn relink_parents(tasks: &mut [Task]) {
     for t in tasks.iter_mut() {
         relink_parents_inner(t);
     }

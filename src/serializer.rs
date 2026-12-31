@@ -77,7 +77,7 @@ impl TodoTxtSerializer {
     /// Returns [`TxtodoError::Serialization`] if the task or any of its subtasks fail to serialize.
     pub fn serialize_task(&self, task: &Task) -> Result<Vec<String>, TxtodoError> {
         let mut out = Vec::new();
-        match self.serialize_single(task, task.indent_level) {
+        match self.serialize_line(task) {
             Ok(line) => out.push(line),
             Err(e) => {
                 return Err(TxtodoError::Serialization {
@@ -98,14 +98,9 @@ impl TodoTxtSerializer {
         Ok(out)
     }
 
-    fn serialize_single(&self, task: &Task, indent_level: usize) -> Result<String, TxtodoError> {
+    /// Serializes one task without its subtasks, with the whitespace around its original line.
+    pub(crate) fn serialize_line(&self, task: &Task) -> Result<String, TxtodoError> {
         let mut prefix_parts: Vec<String> = Vec::new();
-        let indent = if indent_level > 0 {
-            " ".repeat(indent_level)
-        } else {
-            String::new()
-        };
-
         if task.completed {
             prefix_parts.push("x".to_string());
             if let Some(d) = task.completion_date {
@@ -128,74 +123,52 @@ impl TodoTxtSerializer {
 
         // Description with extensions replaced in-place
         let mut description = task.description.clone();
-        let serialized_exts = self.handler.serialize_extensions(&task.extensions)?;
+        let written = self
+            .handler
+            .parse_extensions(&description, None)
+            .unwrap_or_default();
+        let serialized_exts = self
+            .handler
+            .serialize_extensions(&task.extensions, &written)?;
         for ext_token in &serialized_exts {
             description = replace_extension_token(&description, ext_token);
         }
-        let description = description.trim().to_string();
-
-        let prefix = prefix_parts.join(" ");
-        let line = if !prefix.is_empty() {
-            format!("{prefix} {description}")
+        let line = if prefix_parts.is_empty() {
+            description.trim_start().to_string()
         } else {
-            description
+            format!("{} {description}", prefix_parts.join(" "))
         };
-
-        let result = if !indent.is_empty() {
-            format!("{indent}{}", line.trim_start())
-        } else {
-            line
-        };
-
-        Ok(result.trim_end().to_string())
+        let end = &task.raw[task.raw.trim_end().len()..];
+        Ok(format!("{}{}{end}", indentation(task), line.trim_end()))
     }
 }
 
+/// The whitespace in front of a task, as written in its original line for as much as its level allows.
+pub(crate) fn indentation(task: &Task) -> String {
+    let written = task.raw.chars().take_while(|c| c.is_whitespace());
+    let spaces = std::iter::repeat(' ');
+    written.chain(spaces).take(task.indent_level).collect()
+}
+
 fn replace_extension_token(text: &str, new_token: &str) -> String {
-    // Extract the key from the new token (everything before the first ':')
-    let key = match new_token.split_once(':') {
-        Some((k, _)) => k,
-        None => return text.to_string(),
+    let Some((key, _)) = new_token.split_once(':') else {
+        return text.to_string();
     };
-
-    let chars: Vec<char> = text.chars().collect();
-    let new_chars: Vec<char> = new_token.chars().collect();
-    let mut i = 0;
-
-    while i < chars.len() {
-        let at_start = i == 0;
-        if at_start || chars[i].is_whitespace() {
-            while i < chars.len() && chars[i].is_whitespace() {
-                i += 1;
-            }
-            let word_start = i;
-            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
-                i += 1;
-            }
-            if i > word_start && i < chars.len() && chars[i] == ':' {
-                let word: String = chars[word_start..i].iter().collect();
-                if word == key {
-                    let val_start = i + 1;
-                    let mut val_end = val_start;
-                    while val_end < chars.len() && !chars[val_end].is_whitespace() {
-                        val_end += 1;
-                    }
-                    if val_end > val_start {
-                        // Found the token, replace it in-place
-                        let mut result = String::with_capacity(
-                            word_start + new_chars.len() + chars.len() - val_end,
-                        );
-                        result.extend(chars[..word_start].iter());
-                        result.extend(new_chars.iter());
-                        result.extend(chars[val_end..].iter());
-                        return result;
-                    }
-                }
-            }
-        } else {
-            i += 1;
+    // A repeated key keeps the value of its last token, so that token is the one to replace.
+    let mut last = None;
+    let mut start = 0;
+    for word in text.split_inclusive(char::is_whitespace) {
+        let token = word.trim_end();
+        let value = token
+            .strip_prefix(key)
+            .and_then(|rest| rest.strip_prefix(':'));
+        if value.is_some_and(|value| !value.is_empty()) {
+            last = Some((start, start + token.len()));
         }
+        start += word.len();
     }
-
-    text.to_string()
+    match last {
+        Some((start, end)) => format!("{}{new_token}{}", &text[..start], &text[end..]),
+        None => text.to_string(),
+    }
 }

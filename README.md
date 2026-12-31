@@ -92,11 +92,15 @@ struct TodoOptions {
 ```rust
 load(&mut self, file_path: Option<&str>) -> Result<(), TxtodoError>;
 save(&self, file_path: Option<&str>) -> Result<(), TxtodoError>;
+load_str(&mut self, content: &str);              // Same as load, from text
+to_text(&self) -> Result<String, TxtodoError>;    // The text that save writes
+errors(&self) -> &[TxtodoError];                  // One error per unreadable line
 list(&self) -> Vec<&Task>;
 list_filtered(&self, filter: Option<&TaskFilter>, sorter: Option<&TaskSorter>) -> Vec<&Task>;
 add(&mut self, input: impl Into<TaskInput>) -> Result<(), TxtodoError>;
 add_many(&mut self, inputs: impl IntoIterator<Item = impl Into<TaskInput>>) -> Result<(), TxtodoError>;
 insert(&mut self, index: i64, input: impl Into<TaskInput>) -> Result<(), TxtodoError>;
+add_subtask(&mut self, index: i64, line: &str) -> Result<(), TxtodoError>;
 remove(&mut self, numbers: impl IntoIterator<Item = i64>) -> Result<(), TxtodoError>;
 mark(&mut self, numbers: impl IntoIterator<Item = i64>) -> Result<(), TxtodoError>;
 unmark(&mut self, numbers: impl IntoIterator<Item = i64>) -> Result<(), TxtodoError>;
@@ -107,11 +111,15 @@ sort(&mut self, sorter: &TaskSorter);
 set_auto_save(&mut self, on: bool);
 ```
 
+Loading and saving keep what is not a task: blank lines, unreadable lines, indentation and line endings.
+Only the lines of changed tasks are rewritten, except for extensions with a custom serializer or `shadow(false)`.
+
 ### Task Struct
 
 ```rust
 struct Task {
     raw: String,                                   // Original line
+    line_number: Option<usize>,                    // Line when the file was read, from 1
     completed: bool,                               // Task completion status
     priority: Option<Priority>,                    // A-Z priority
     creation_date: Option<time::Date>,             // Task creation date
@@ -220,6 +228,9 @@ let parser = TodoTxtParser::with_handler(handler);
 
 // Parse full file content
 let tasks = parser.parse_file(&content)?;
+
+// Or keep every readable task, and get one error per unreadable line
+let (tasks, errors) = parser.parse_lines(&content);
 ```
 
 #### Methods
@@ -229,6 +240,7 @@ new() -> Self;
 with_handler(handler: ExtensionHandler) -> Self;
 handler(&self) -> &ExtensionHandler;
 parse_file(&self, content: &str) -> Result<Vec<Task>, TxtodoError>;
+parse_lines(&self, content: &str) -> (Vec<Task>, Vec<TxtodoError>);
 ```
 
 ### TodoTxtSerializer
