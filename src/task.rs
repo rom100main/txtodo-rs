@@ -219,7 +219,8 @@ impl fmt::Display for ExtensionValue {
 pub struct Task {
     /// The original, unmodified line of text this task was parsed from.
     pub raw: String,
-    /// The 1-based line of this task when its text was read, or `None` if it was parsed alone.
+    /// The 1-based line of this task when its text was read, or when it was added at the end.
+    /// `None` if it was parsed alone.
     ///
     /// Later changes to the lines above do not update it.
     pub line_number: Option<usize>,

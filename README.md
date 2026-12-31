@@ -92,6 +92,9 @@ struct TodoOptions {
 ```rust
 load(&mut self, file_path: Option<&str>) -> Result<(), TxtodoError>;
 save(&self, file_path: Option<&str>) -> Result<(), TxtodoError>;
+load_str(&mut self, content: &str);              // Same as load, from text
+to_text(&self) -> Result<String, TxtodoError>;    // The text that save writes
+errors(&self) -> &[TxtodoError];                  // One error per unreadable line
 list(&self) -> Vec<&Task>;
 list_filtered(&self, filter: Option<&TaskFilter>, sorter: Option<&TaskSorter>) -> Vec<&Task>;
 add(&mut self, input: impl Into<TaskInput>) -> Result<(), TxtodoError>;
@@ -106,6 +109,9 @@ filter(&self, filter: &TaskFilter) -> Vec<Task>;
 sort(&mut self, sorter: &TaskSorter);
 set_auto_save(&mut self, on: bool);
 ```
+
+Loading and saving keep what is not a task: blank lines, unreadable lines, indentation and line endings.
+Only the lines of changed tasks are rewritten, except for extensions with a custom serializer or `shadow(false)`.
 
 ### Task Struct
 

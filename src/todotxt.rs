@@ -80,6 +80,23 @@ pub struct TodoTxt {
     pub(crate) parser: TodoTxtParser,
     pub(crate) serializer: TodoTxtSerializer,
     pub(crate) handler: ExtensionHandler,
+    errors: Vec<TxtodoError>,
+    layout: Layout,
+}
+
+/// What the text holds besides its tasks, so that saving keeps it.
+#[derive(Default)]
+struct Layout {
+    /// Blank and unreadable lines, with their 1-based numbers.
+    other_lines: Vec<(usize, String)>,
+    /// How many lines were loaded with a line ending.
+    terminated: usize,
+    /// The number for the next task added at the end.
+    next_line: usize,
+    /// The number of the last loaded line, if it had no line ending.
+    open_line: Option<usize>,
+    /// Whether new lines end with CRLF.
+    crlf: bool,
 }
 
 impl std::fmt::Debug for TodoTxt {
@@ -128,6 +145,11 @@ impl TodoTxt {
             parser,
             serializer,
             handler,
+            errors: Vec::new(),
+            layout: Layout {
+                next_line: 1,
+                ..Default::default()
+            },
         })
     }
 
@@ -137,9 +159,11 @@ impl TodoTxt {
     /// otherwise the path configured at construction time is used.
     /// When no path is available an error is returned.
     ///
+    /// An unreadable line is not a failure: it is reported by [`errors`](Self::errors) and kept when saving.
+    ///
     /// # Errors
     ///
-    /// Returns [`TxtodoError`] if the file cannot be read or the content cannot be parsed.
+    /// Returns [`TxtodoError`] if the file cannot be read.
     ///
     /// # Examples
     ///
@@ -156,11 +180,137 @@ impl TodoTxt {
     pub fn load(&mut self, file_path: Option<&str>) -> Result<(), TxtodoError> {
         let path_str = resolve_path(self.file_path.as_deref(), file_path)?;
         let content = fs::read_to_string(&path_str)?;
-        self.tasks = self.parser.parse_file(&content)?;
+        self.load_str(&content);
         if self.file_path.is_none() {
             self.file_path = Some(path_str);
         }
         Ok(())
+    }
+
+    /// Reads tasks from the text of a todo.txt file, in place of the current ones.
+    ///
+    /// Unreadable lines are reported by [`errors`](Self::errors).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use txtodo::*;
+    /// let mut todo = TodoTxt::new(TodoOptions::default())?;
+    /// todo.load_str("Water\r\n\r\n2026-02-31 Trip\r\n\tCall  Ana\r\n");
+    /// assert_eq!(todo.list().len(), 2);
+    /// assert_eq!(todo.errors().len(), 1);
+    ///
+    /// todo.remove([0])?;
+    /// assert_eq!(todo.to_text()?, "\r\n2026-02-31 Trip\r\n\tCall  Ana\r\n");
+    /// # Ok::<(), TxtodoError>(())
+    /// ```
+    pub fn load_str(&mut self, content: &str) {
+        (self.tasks, self.errors) = self.parser.parse_lines(content);
+        let terminated = content.matches('\n').count();
+        let open_line = (!content.is_empty() && !content.ends_with('\n')).then_some(terminated + 1);
+        let list = self.list();
+        let mut tasks = list.iter().filter_map(|t| t.line_number).peekable();
+        let other_lines = content
+            .split_terminator('\n')
+            .enumerate()
+            .filter(|(idx, _)| tasks.next_if_eq(&(idx + 1)).is_none())
+            .map(|(idx, line)| (idx + 1, line.to_string()))
+            .collect();
+        self.layout = Layout {
+            other_lines,
+            terminated,
+            next_line: open_line.unwrap_or(terminated) + 1,
+            open_line,
+            crlf: content.contains("\r\n"),
+        };
+    }
+
+    /// Returns one [`TxtodoError::Parse`] per line that could not be read by the last load.
+    ///
+    /// These lines are not tasks, but [`save`](Self::save) keeps them.
+    #[must_use]
+    pub fn errors(&self) -> &[TxtodoError] {
+        &self.errors
+    }
+
+    /// Returns the text that [`save`](Self::save) writes.
+    ///
+    /// Only the lines of changed tasks differ from the text that was loaded.
+    /// Blank lines, unreadable lines, indentation and line endings are kept.
+    ///
+    /// Extensions with a custom serializer, or with [`shadow`](crate::TodoTxtExtension::shadow) set to `false`, are always written again.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TxtodoError`] if a task cannot be serialized.
+    pub fn to_text(&self) -> Result<String, TxtodoError> {
+        Ok(self.join(&self.lines()?.0))
+    }
+
+    /// Returns every line of the text with its ending, and the position of each task among them.
+    fn lines(&self) -> Result<(Vec<String>, Vec<usize>), TxtodoError> {
+        let mut lines = Vec::new();
+        let mut positions = Vec::new();
+        let mut others = self.layout.other_lines.iter().peekable();
+        for task in self.list() {
+            while let Some((number, line)) =
+                others.next_if(|(other, _)| task.line_number.is_some_and(|n| *other < n))
+            {
+                lines.push(self.end_line(Some(*number), line.clone()));
+            }
+            positions.push(lines.len());
+            let line = self.serializer.serialize_line(task)?;
+            lines.push(self.end_line(task.line_number, line));
+        }
+        for (number, line) in others {
+            lines.push(self.end_line(Some(*number), line.clone()));
+        }
+        Ok((lines, positions))
+    }
+
+    fn end_line(&self, number: Option<usize>, line: String) -> String {
+        match number {
+            Some(n) if n <= self.layout.terminated => line + "\n",
+            Some(_) if number == self.layout.open_line => line,
+            _ => self.new_line(&line),
+        }
+    }
+
+    /// Ends a line that was not loaded. A task from a CRLF file still has its `\r`.
+    fn new_line(&self, line: &str) -> String {
+        line.trim_end_matches('\r').to_string() + self.line_ending()
+    }
+
+    fn line_ending(&self) -> &'static str {
+        if self.layout.crlf { "\r\n" } else { "\n" }
+    }
+
+    /// Joins lines. Only the last one may have no ending.
+    fn join(&self, lines: &[String]) -> String {
+        let mut text = String::new();
+        for line in lines {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push_str(self.line_ending());
+            }
+            text.push_str(line);
+        }
+        text
+    }
+
+    /// Inserts lines at a position given by [`lines`](Self::lines), then reads the whole text again.
+    ///
+    /// This finds the parent of every line. It is safe because [`sort`](Self::sort) and [`add`](Self::add) keep a text that reads as the same tree.
+    fn insert_lines(&mut self, mut lines: Vec<String>, position: usize, new_lines: Vec<String>) {
+        let open_end = lines.last().is_some_and(|line| !line.ends_with('\n'));
+        let mut new_lines: Vec<_> = new_lines.iter().map(|line| self.new_line(line)).collect();
+        if open_end
+            && position == lines.len()
+            && let Some(last) = new_lines.last_mut()
+        {
+            last.truncate(last.len() - self.line_ending().len());
+        }
+        lines.splice(position..position, new_lines);
+        self.load_str(&self.join(&lines));
     }
 
     /// Saves the current task list to a todo.txt file.
@@ -172,6 +322,8 @@ impl TodoTxt {
     ///
     /// Returns [`TxtodoError`] if no file path is available,
     /// the tasks cannot be serialised, or the file cannot be written.
+    ///
+    /// See [`to_text`](Self::to_text) for what is kept from the loaded file.
     ///
     /// # Examples
     ///
@@ -188,7 +340,7 @@ impl TodoTxt {
     /// ```
     pub fn save(&self, file_path: Option<&str>) -> Result<(), TxtodoError> {
         let path_str = resolve_path(self.file_path.as_deref(), file_path)?;
-        let content = self.serializer.serialize_tasks(&self.tasks)?;
+        let content = self.to_text()?;
         fs::write(&path_str, content)?;
         Ok(())
     }
@@ -300,8 +452,13 @@ impl TodoTxt {
     /// Sorts tasks in-place using the given comparator.
     ///
     /// Sorting is applied recursively: each level of the task tree is sorted independently.
+    /// A task that is indented deeper than the sibling now above it takes the indentation of that sibling,
+    /// because the text would make it a subtask.
     pub fn sort(&mut self, sorter: &crate::TaskSorter) {
         sort_recursive(&mut self.tasks, sorter);
+        if self.handle_subtasks {
+            align_siblings(&mut self.tasks);
+        }
     }
 
     /// Adds a single task to the list.
@@ -331,11 +488,7 @@ impl TodoTxt {
             TaskInput::Line(s) => self.parser.parse_line(&s)?,
             TaskInput::Task(t) => t,
         };
-        if self.handle_subtasks {
-            self.add_task_with_subtasks(task, true)?;
-        } else {
-            self.tasks.push(task);
-        }
+        self.append(vec![task])?;
         self.save_if_needed()
     }
 
@@ -373,13 +526,7 @@ impl TodoTxt {
             };
             tasks.push(task);
         }
-        if self.handle_subtasks {
-            self.add_tasks_batch(tasks, true)?;
-        } else {
-            for t in tasks {
-                self.tasks.push(t);
-            }
-        }
+        self.append(tasks)?;
         self.save_if_needed()
     }
 
@@ -425,19 +572,9 @@ impl TodoTxt {
             return self.add(task);
         }
 
-        if self.handle_subtasks {
-            // Re-parse the whole file with the new raw line inserted.
-            let mut raws = Vec::new();
-            for task in &self.tasks {
-                raws.extend(self.serializer.serialize_task(task)?);
-            }
-            let insert_at = (resolved as usize).min(raws.len());
-            raws.insert(insert_at, task.raw.clone());
-            self.tasks = self.parser.parse_file(&raws.join("\n"))?;
-        } else {
-            let insert_at = (resolved as usize).min(self.tasks.len());
-            self.tasks.insert(insert_at, task);
-        }
+        let (lines, positions) = self.lines()?;
+        let new_lines = self.serializer.serialize_task(&task)?;
+        self.insert_lines(lines, positions[resolved as usize], new_lines);
         self.save_if_needed()
     }
 
@@ -631,12 +768,27 @@ impl TodoTxt {
         Ok(())
     }
 
-    fn add_task_with_subtasks(
-        &mut self,
-        task: Task,
-        is_first_in_batch: bool,
-    ) -> Result<(), TxtodoError> {
-        self.add_tasks_batch(vec![task], is_first_in_batch)
+    /// Adds tasks after the last line.
+    fn append(&mut self, mut tasks: Vec<Task>) -> Result<(), TxtodoError> {
+        let has_subtasks = tasks.iter().any(|task| task.indent_level > 0);
+        if self.handle_subtasks && has_subtasks && !self.errors.is_empty() {
+            // An unreadable line can separate a new subtask from the tasks above, so read the text.
+            let (mut lines, _) = self.lines()?;
+            for task in &tasks {
+                let new_lines = self.serializer.serialize_task(task)?;
+                lines.extend(new_lines.iter().map(|line| self.new_line(line)));
+            }
+            self.load_str(&self.join(&lines));
+            return Ok(());
+        }
+        for task in &mut tasks {
+            number_lines(task, &mut self.layout.next_line);
+        }
+        if self.handle_subtasks {
+            return self.add_tasks_batch(tasks, true);
+        }
+        self.tasks.append(&mut tasks);
+        Ok(())
     }
 
     fn add_tasks_batch(&mut self, tasks: Vec<Task>, _is_first: bool) -> Result<(), TxtodoError> {
@@ -764,6 +916,24 @@ fn sort_recursive(tasks: &mut [Task], sorter: &crate::TaskSorter) {
         sort_recursive(&mut t.subtasks, sorter);
     }
     tasks.sort_by(|a, b| sorter(a, b));
+}
+
+fn align_siblings(tasks: &mut [Task]) {
+    let mut above = usize::MAX;
+    for task in tasks {
+        above = above.min(task.indent_level);
+        task.indent_level = above;
+        align_siblings(&mut task.subtasks);
+    }
+}
+
+/// Gives the next line numbers to a new task and its subtasks.
+fn number_lines(task: &mut Task, next_line: &mut usize) {
+    task.line_number = Some(*next_line);
+    *next_line += 1;
+    for subtask in &mut task.subtasks {
+        number_lines(subtask, next_line);
+    }
 }
 
 fn find_parent_in_flat(tasks: &[Task], indent: usize) -> Option<usize> {

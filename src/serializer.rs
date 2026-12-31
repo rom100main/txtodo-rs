@@ -77,7 +77,7 @@ impl TodoTxtSerializer {
     /// Returns [`TxtodoError::Serialization`] if the task or any of its subtasks fail to serialize.
     pub fn serialize_task(&self, task: &Task) -> Result<Vec<String>, TxtodoError> {
         let mut out = Vec::new();
-        match self.serialize_single(task, task.indent_level) {
+        match self.serialize_line(task) {
             Ok(line) => out.push(line),
             Err(e) => {
                 return Err(TxtodoError::Serialization {
@@ -98,14 +98,9 @@ impl TodoTxtSerializer {
         Ok(out)
     }
 
-    fn serialize_single(&self, task: &Task, indent_level: usize) -> Result<String, TxtodoError> {
+    /// Serializes one task without its subtasks, with the whitespace around its original line.
+    pub(crate) fn serialize_line(&self, task: &Task) -> Result<String, TxtodoError> {
         let mut prefix_parts: Vec<String> = Vec::new();
-        let indent = if indent_level > 0 {
-            " ".repeat(indent_level)
-        } else {
-            String::new()
-        };
-
         if task.completed {
             prefix_parts.push("x".to_string());
             if let Some(d) = task.completion_date {
@@ -138,23 +133,21 @@ impl TodoTxtSerializer {
         for ext_token in &serialized_exts {
             description = replace_extension_token(&description, ext_token);
         }
-        let description = description.trim().to_string();
-
-        let prefix = prefix_parts.join(" ");
-        let line = if !prefix.is_empty() {
-            format!("{prefix} {description}")
+        let line = if prefix_parts.is_empty() {
+            description.trim_start().to_string()
         } else {
-            description
+            format!("{} {description}", prefix_parts.join(" "))
         };
-
-        let result = if !indent.is_empty() {
-            format!("{indent}{}", line.trim_start())
-        } else {
-            line
-        };
-
-        Ok(result.trim_end().to_string())
+        let end = &task.raw[task.raw.trim_end().len()..];
+        Ok(format!("{}{}{end}", indentation(task), line.trim_end()))
     }
+}
+
+/// The whitespace in front of a task, as written in its original line for as much as its level allows.
+pub(crate) fn indentation(task: &Task) -> String {
+    let written = task.raw.chars().take_while(|c| c.is_whitespace());
+    let spaces = std::iter::repeat(' ');
+    written.chain(spaces).take(task.indent_level).collect()
 }
 
 fn replace_extension_token(text: &str, new_token: &str) -> String {
